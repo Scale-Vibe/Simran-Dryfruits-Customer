@@ -32,3 +32,33 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(req).then(r => r || caches.match('./')).then(r => r || Response.error()))
   );
 });
+/* ===== SIMRAN web push (FCM data-only). PASTE AT THE END of your existing sw.js, keep everything already in it. =====
+   - Do NOT add firebase-messaging-sw.js and do NOT importScripts the Firebase SDK here: this native handler is the only one.
+   - Icon path is relative to this worker file; ./simran.png must exist next to sw.js.
+   - If your sw.js already has a 'push' or 'notificationclick' listener, delete the old one. */
+self.addEventListener('push', event => {
+  let d = {};
+  try { const p = event.data ? event.data.json() : {}; d = p.data || {}; } catch (e) {}   // FCM data-only: fields live in .data
+  const title = d.title || 'Simran Dryfruits & Daily Needs';
+  const options = {
+    body: d.body || '',
+    icon: './simran.png',
+    tag: d.tag || 'sd-order',          // one notification per order + status
+    renotify: true,
+    data: { url: d.url || './#track' } // never contains the order code
+  };
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, options),   // always shown (required on iPhone)
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => list.forEach(c => c.postMessage({ type: 'sd-push' })))
+  ]));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || './#track', self.registration.scope).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list.find(x => x.url.indexOf(self.registration.scope) === 0);
+    if (c) { c.postMessage({ type: 'sd-open' }); return c.focus(); }
+    return self.clients.openWindow(target);
+  }));
+});
